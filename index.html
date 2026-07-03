@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>人生時計 — のこされた時間</title>
+<style>
+  :root {
+    --ink: #0e0c0a;          /* 墨 */
+    --ink-soft: #17140f;
+    --paper: #e8e0d0;        /* 生成り */
+    --paper-dim: #a89c86;
+    --paper-faint: #5c554a;
+    --shu: #c73e3a;          /* 朱 */
+    --shu-glow: rgba(199, 62, 58, 0.35);
+    --gold: #b8a06a;
+    --hairline: rgba(184, 160, 106, 0.25);
+    --serif: "Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "MS PMincho", serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--ink);
+    color: var(--paper);
+    font-family: var(--serif);
+    min-height: 100vh;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ── 背景の気配 ─────────────────────── */
+  .atmosphere {
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(ellipse 70% 50% at 50% -10%, rgba(184,160,106,0.07), transparent 60%),
+      radial-gradient(ellipse 60% 45% at 50% 110%, rgba(199,62,58,0.05), transparent 60%),
+      var(--ink);
+  }
+  .grain {
+    position: fixed; inset: 0; z-index: 1; pointer-events: none;
+    opacity: 0.5; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.47 0 0 0 0 0.4 0 0 0 0.12 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* ── 縦書きの銘 ─────────────────────── */
+  .vertical-title {
+    position: fixed; top: 48px; right: clamp(16px, 4vw, 56px); z-index: 5;
+    writing-mode: vertical-rl;
+    font-size: clamp(15px, 1.6vw, 21px);
+    letter-spacing: 0.55em;
+    color: var(--paper-dim);
+    user-select: none;
+  }
+  .vertical-title::after {
+    content: ""; display: block;
+    width: 1px; height: 70px; margin: 24px auto 0;
+    background: linear-gradient(var(--gold), transparent);
+  }
+
+  .settings-btn {
+    position: fixed; top: 26px; left: clamp(16px, 4vw, 56px); z-index: 5;
+    background: none; border: 1px solid var(--hairline);
+    color: var(--paper-dim); font-family: var(--serif);
+    font-size: 12px; letter-spacing: 0.35em; text-indent: 0.35em;
+    padding: 9px 16px 8px; cursor: pointer;
+    transition: color 0.4s, border-color 0.4s;
+  }
+  .settings-btn:hover { color: var(--paper); border-color: var(--gold); }
+
+  /* ── 本体 ─────────────────────── */
+  main {
+    position: relative; z-index: 2;
+    max-width: 880px; margin: 0 auto;
+    padding: clamp(90px, 14vh, 150px) 24px 90px;
+    text-align: center;
+  }
+
+  .reveal { opacity: 0; transform: translateY(14px); animation: rise 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) forwards; }
+  @keyframes rise { to { opacity: 1; transform: none; } }
+
+  .overline {
+    font-size: clamp(12px, 1.4vw, 14px);
+    letter-spacing: 0.7em; text-indent: 0.7em;
+    color: var(--gold);
+    animation-delay: 0.1s;
+  }
+
+  .pulse-row {
+    display: flex; align-items: center; justify-content: center; gap: 14px;
+    margin-top: clamp(28px, 5vh, 48px);
+    animation-delay: 0.3s;
+  }
+  .pulse {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--shu);
+    box-shadow: 0 0 12px var(--shu-glow);
+    animation: beat 1s ease-in-out infinite;
+  }
+  @keyframes beat {
+    0%, 100% { transform: scale(1); opacity: 0.9; }
+    50% { transform: scale(1.5); opacity: 0.45; }
+  }
+  .pulse-label { font-size: 13px; letter-spacing: 0.4em; text-indent: 0.4em; color: var(--paper-dim); }
+
+  /* 大カウンター */
+  .grand {
+    margin-top: 12px;
+    font-size: clamp(44px, 9.5vw, 104px);
+    font-weight: 300;
+    color: var(--paper);
+    line-height: 1.15;
+    text-shadow: 0 0 60px rgba(232, 224, 208, 0.08);
+    animation-delay: 0.45s;
+    white-space: nowrap;
+  }
+  .grand .digit { display: inline-block; width: 0.62em; text-align: center; }
+  .grand .comma { display: inline-block; width: 0.28em; text-align: center; color: var(--paper-faint); }
+  .grand-unit {
+    font-size: clamp(16px, 2.4vw, 26px);
+    color: var(--paper-dim); margin-left: 0.4em; letter-spacing: 0.2em;
+  }
+
+  /* 分解表示 */
+  .breakdown {
+    margin-top: clamp(26px, 4vh, 40px);
+    display: flex; justify-content: center; gap: clamp(14px, 3.5vw, 44px);
+    flex-wrap: wrap;
+    animation-delay: 0.6s;
+  }
+  .bd-item { min-width: 62px; }
+  .bd-num {
+    font-size: clamp(24px, 3.8vw, 38px); font-weight: 300;
+    font-variant-numeric: tabular-nums;
+  }
+  .bd-label { font-size: 12px; letter-spacing: 0.3em; text-indent: 0.3em; color: var(--paper-faint); margin-top: 6px; }
+
+  /* 墨の線（進捗） */
+  .lifeline-wrap { margin-top: clamp(60px, 9vh, 96px); animation-delay: 0.75s; }
+  .lifeline-caption {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 12px; color: var(--paper-faint); letter-spacing: 0.15em;
+    margin-bottom: 14px;
+  }
+  .lifeline-caption .pct { font-size: 19px; color: var(--paper-dim); letter-spacing: 0.05em; }
+  .lifeline {
+    position: relative; height: 2px;
+    background: rgba(232, 224, 208, 0.12);
+  }
+  .lifeline-fill {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 0%;
+    background: linear-gradient(90deg, var(--gold), var(--shu));
+    transition: width 2.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .lifeline-dot {
+    position: absolute; top: 50%; width: 9px; height: 9px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%; background: var(--shu);
+    box-shadow: 0 0 14px var(--shu-glow);
+    transition: left 2.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .lifeline-ends {
+    display: flex; justify-content: space-between;
+    font-size: 11px; color: var(--paper-faint); margin-top: 12px; letter-spacing: 0.1em;
+  }
+
+  /* 実感の指標 */
+  .senses {
+    margin-top: clamp(64px, 10vh, 110px);
+    animation-delay: 0.9s;
+  }
+  .section-title {
+    font-size: 14px; letter-spacing: 0.6em; text-indent: 0.6em;
+    color: var(--gold); margin-bottom: 8px;
+  }
+  .section-sub { font-size: 12px; color: var(--paper-faint); letter-spacing: 0.15em; margin-bottom: 40px; }
+  .sense-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 1px;
+    background: var(--hairline);
+    border: 1px solid var(--hairline);
+  }
+  .sense {
+    background: var(--ink-soft);
+    padding: 30px 12px 26px;
+    transition: background 0.5s;
+  }
+  .sense:hover { background: #1d1913; }
+  .sense-glyph { font-size: 21px; margin-bottom: 14px; }
+  .sense-num {
+    font-size: clamp(26px, 3.4vw, 34px); font-weight: 300;
+    font-variant-numeric: tabular-nums;
+  }
+  .sense-num small { font-size: 13px; color: var(--paper-dim); margin-left: 3px; }
+  .sense-name { font-size: 12px; color: var(--paper-dim); margin-top: 10px; letter-spacing: 0.25em; text-indent: 0.25em; }
+
+  /* 人生の暦 */
+  .calendar-wrap { margin-top: clamp(64px, 10vh, 110px); animation-delay: 1.05s; }
+  #weeksCanvas { width: 100%; height: auto; display: block; }
+  .calendar-legend {
+    display: flex; justify-content: center; gap: 28px;
+    font-size: 11px; color: var(--paper-faint); margin-top: 18px; letter-spacing: 0.15em;
+  }
+  .legend-chip { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 7px; vertical-align: 1px; }
+
+  .epigraph {
+    margin-top: clamp(70px, 11vh, 120px);
+    font-size: clamp(15px, 2vw, 18px);
+    letter-spacing: 0.3em; text-indent: 0.3em;
+    color: var(--paper-dim);
+    animation-delay: 1.2s;
+  }
+  .epigraph::before, .epigraph::after {
+    content: ""; display: block; width: 1px; height: 42px;
+    margin: 0 auto; background: linear-gradient(transparent, var(--hairline), transparent);
+  }
+  .epigraph::before { margin-bottom: 26px; }
+  .epigraph::after { margin-top: 26px; }
+
+  footer {
+    position: relative; z-index: 2;
+    text-align: center; padding: 0 24px 46px;
+    font-size: 11px; line-height: 2; color: var(--paper-faint); letter-spacing: 0.1em;
+  }
+
+  /* ── 設定 ─────────────────────── */
+  .setup-overlay {
+    position: fixed; inset: 0; z-index: 20;
+    background: rgba(10, 8, 6, 0.88);
+    backdrop-filter: blur(6px);
+    display: flex; align-items: center; justify-content: center;
+    padding: 24px;
+    opacity: 0; pointer-events: none; transition: opacity 0.5s;
+  }
+  .setup-overlay.open { opacity: 1; pointer-events: auto; }
+  .setup-panel {
+    width: 100%; max-width: 420px;
+    background: var(--ink-soft);
+    border: 1px solid var(--hairline);
+    padding: 48px 40px 42px;
+    text-align: center;
+    transform: translateY(16px); transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .setup-overlay.open .setup-panel { transform: none; }
+  .setup-title { font-size: 18px; letter-spacing: 0.5em; text-indent: 0.5em; color: var(--paper); }
+  .setup-sub { font-size: 12px; color: var(--paper-faint); margin-top: 14px; line-height: 1.9; letter-spacing: 0.08em; }
+
+  .field { margin-top: 30px; text-align: left; }
+  .field-label { font-size: 12px; color: var(--paper-dim); letter-spacing: 0.3em; margin-bottom: 10px; display: block; }
+  .field input[type="date"], .field input[type="number"] {
+    width: 100%; background: var(--ink); border: 1px solid var(--hairline);
+    color: var(--paper); font-family: var(--serif); font-size: 16px;
+    padding: 12px 14px; outline: none; border-radius: 0;
+    color-scheme: dark;
+  }
+  .field input:focus { border-color: var(--gold); }
+
+  .sex-row { display: flex; gap: 1px; background: var(--hairline); border: 1px solid var(--hairline); }
+  .sex-row label {
+    flex: 1; text-align: center; padding: 12px 4px;
+    background: var(--ink); color: var(--paper-dim);
+    font-size: 14px; cursor: pointer; letter-spacing: 0.1em;
+    transition: background 0.3s, color 0.3s;
+  }
+  .sex-row input { display: none; }
+  .sex-row input:checked + span { color: var(--shu); }
+  .sex-row label:has(input:checked) { background: #241d15; color: var(--paper); }
+
+  .hint { font-size: 11px; color: var(--paper-faint); margin-top: 8px; letter-spacing: 0.05em; }
+
+  .start-btn {
+    margin-top: 38px; width: 100%;
+    background: var(--shu); color: #fdf6ec;
+    border: none; font-family: var(--serif);
+    font-size: 15px; letter-spacing: 0.6em; text-indent: 0.6em;
+    padding: 15px 0 13px; cursor: pointer;
+    transition: background 0.3s, box-shadow 0.3s;
+  }
+  .start-btn:hover { background: #d64d49; box-shadow: 0 0 30px var(--shu-glow); }
+
+  @media (max-width: 560px) {
+    .vertical-title { display: none; }
+    .setup-panel { padding: 38px 26px 34px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="atmosphere"></div>
+<div class="grain"></div>
+
+<div class="vertical-title">人生時計</div>
+<button class="settings-btn" id="settingsBtn">設 定</button>
+
+<main id="mainView" style="visibility:hidden">
+  <div class="overline reveal">のこされた時間</div>
+
+  <div class="pulse-row reveal">
+    <span class="pulse"></span>
+    <span class="pulse-label" id="ageLabel"></span>
+  </div>
+
+  <div class="grand reveal"><span id="grandSeconds"></span><span class="grand-unit">秒</span></div>
+
+  <div class="breakdown reveal">
+    <div class="bd-item"><div class="bd-num" id="bdYears">–</div><div class="bd-label">年</div></div>
+    <div class="bd-item"><div class="bd-num" id="bdDays">–</div><div class="bd-label">日</div></div>
+    <div class="bd-item"><div class="bd-num" id="bdHours">–</div><div class="bd-label">時間</div></div>
+    <div class="bd-item"><div class="bd-num" id="bdMins">–</div><div class="bd-label">分</div></div>
+    <div class="bd-item"><div class="bd-num" id="bdSecs">–</div><div class="bd-label">秒</div></div>
+  </div>
+
+  <div class="lifeline-wrap reveal">
+    <div class="lifeline-caption">
+      <span>人生の歩み</span>
+      <span class="pct" id="pctLabel">–%</span>
+    </div>
+    <div class="lifeline">
+      <div class="lifeline-fill" id="lifeFill"></div>
+      <div class="lifeline-dot" id="lifeDot" style="left:0%"></div>
+    </div>
+    <div class="lifeline-ends">
+      <span>誕生</span>
+      <span id="endAgeLabel"></span>
+    </div>
+  </div>
+
+  <div class="senses reveal">
+    <div class="section-title">残された、めぐりあい</div>
+    <div class="section-sub">数字にすると、一度一度が惜しくなる</div>
+    <div class="sense-grid">
+      <div class="sense"><div class="sense-glyph">🌸</div><div class="sense-num" id="sSakura">–<small>回</small></div><div class="sense-name">桜の季節</div></div>
+      <div class="sense"><div class="sense-glyph">🌕</div><div class="sense-num" id="sMoon">–<small>回</small></div><div class="sense-name">満月の夜</div></div>
+      <div class="sense"><div class="sense-glyph">☀</div><div class="sense-num" id="sWeekend">–<small>回</small></div><div class="sense-name">週末</div></div>
+      <div class="sense"><div class="sense-glyph">🍚</div><div class="sense-num" id="sMeals">–<small>回</small></div><div class="sense-name">食事</div></div>
+      <div class="sense"><div class="sense-glyph">🎂</div><div class="sense-num" id="sBirthday">–<small>回</small></div><div class="sense-name">誕生日</div></div>
+      <div class="sense"><div class="sense-glyph">🌅</div><div class="sense-num" id="sSunrise">–<small>回</small></div><div class="sense-name">朝日</div></div>
+    </div>
+  </div>
+
+  <div class="calendar-wrap reveal">
+    <div class="section-title">人生の暦</div>
+    <div class="section-sub">一マスが一週間 ── 一段が一年</div>
+    <canvas id="weeksCanvas"></canvas>
+    <div class="calendar-legend">
+      <span><span class="legend-chip" style="background:#8b7d63"></span>歩んできた週</span>
+      <span><span class="legend-chip" style="background:#c73e3a"></span>いまの週</span>
+      <span><span class="legend-chip" style="background:#2b2620"></span>これからの週</span>
+    </div>
+  </div>
+
+  <div class="epigraph reveal">時間だけが、誰にも平等に減っていく。</div>
+</main>
+
+<footer>
+  余命は厚生労働省「令和5年簡易生命表」の平均余命（近似値・線形補間）に基づく統計上の目安です。<br>
+  データはこの端末のブラウザ内にのみ保存されます。
+</footer>
+
+<div class="setup-overlay" id="setupOverlay">
+  <div class="setup-panel">
+    <div class="setup-title">人生時計</div>
+    <p class="setup-sub">生年月日から、統計上のこされた時間を映します。<br>入力はこの端末の中だけに保存されます。</p>
+
+    <div class="field">
+      <label class="field-label" for="birthInput">生年月日</label>
+      <input type="date" id="birthInput" value="1970-01-01" min="1900-01-01">
+    </div>
+
+    <div class="field">
+      <span class="field-label">性別（平均余命の算出に使用）</span>
+      <div class="sex-row">
+        <label><input type="radio" name="sex" value="m" checked><span>男性</span></label>
+        <label><input type="radio" name="sex" value="f"><span>女性</span></label>
+        <label><input type="radio" name="sex" value="a"><span>指定しない</span></label>
+      </div>
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="targetInput">目標年齢（任意）</label>
+      <input type="number" id="targetInput" placeholder="例：100 ── 空欄なら平均余命" min="1" max="130">
+      <div class="hint">「ここまで生きる」と決めた歳があれば、その歳までを数えます。</div>
+    </div>
+
+    <button class="start-btn" id="startBtn">時 を 映 す</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  /* 令和5年簡易生命表（厚生労働省）平均余命の近似値 ── 0歳から90歳まで5歳刻み */
+  const LIFE_TABLE = {
+    m: [81.09, 76.32, 71.35, 66.38, 61.48, 56.61, 51.75, 46.90, 42.06, 37.28, 32.58, 28.02, 23.62, 19.44, 15.56, 11.98, 8.85, 6.20, 4.14],
+    f: [87.14, 82.36, 77.39, 72.42, 67.46, 62.51, 57.56, 52.61, 47.69, 42.80, 37.98, 33.23, 28.55, 23.97, 19.53, 15.31, 11.38, 7.93, 5.24]
+  };
+
+  const STORAGE_KEY = "lifeclock-settings-v1";
+  const YEAR_MS = 365.2425 * 24 * 3600 * 1000;
+
+  const $ = (id) => document.getElementById(id);
+
+  function remainingYearsAt(age, sex) {
+    const base = sex === "m" ? LIFE_TABLE.m
+               : sex === "f" ? LIFE_TABLE.f
+               : LIFE_TABLE.m.map((v, i) => (v + LIFE_TABLE.f[i]) / 2);
+    if (age >= 90) return Math.max(1.5, base[18] - (age - 90) * 0.35);
+    if (age < 0) age = 0;
+    const i = Math.floor(age / 5);
+    const frac = (age - i * 5) / 5;
+    return base[i] + (base[Math.min(i + 1, 18)] - base[i]) * frac;
+  }
+
+  function loadSettings() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch { return null; }
+  }
+  function saveSettings(s) { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); }
+
+  let endTime = null;   // 終端（ms epoch）
+  let birthTime = null; // 誕生（ms epoch）
+  let timerId = null;
+
+  function applySettings(s) {
+    birthTime = new Date(s.birth + "T00:00:00").getTime();
+    const now = Date.now();
+    if (birthTime >= now) { alert("生年月日が未来になっています。"); return false; }
+
+    const ageYears = (now - birthTime) / YEAR_MS;
+
+    if (s.target && s.target > ageYears) {
+      endTime = birthTime + s.target * YEAR_MS;
+    } else {
+      endTime = now + remainingYearsAt(ageYears, s.sex) * YEAR_MS;
+    }
+
+    const endAge = (endTime - birthTime) / YEAR_MS;
+    $("ageLabel").textContent = "現在 " + Math.floor(ageYears) + " 歳";
+    $("endAgeLabel").textContent = (s.target ? "目標 " : "平均余命 ") + endAge.toFixed(1) + " 歳";
+
+    renderStatics();
+    drawWeeks();
+    if (timerId) clearInterval(timerId);
+    tick();
+    timerId = setInterval(tick, 1000);
+    return true;
+  }
+
+  function fmtGrand(n) {
+    const str = Math.max(0, Math.floor(n)).toLocaleString("en-US");
+    let html = "";
+    for (const ch of str) {
+      html += ch === "," ? '<span class="comma">,</span>' : '<span class="digit">' + ch + "</span>";
+    }
+    return html;
+  }
+
+  function tick() {
+    const now = Date.now();
+    const remainMs = Math.max(0, endTime - now);
+    const totalSec = remainMs / 1000;
+
+    $("grandSeconds").innerHTML = fmtGrand(totalSec);
+
+    const years = Math.floor(totalSec / (YEAR_MS / 1000));
+    let rest = totalSec - years * (YEAR_MS / 1000);
+    const days = Math.floor(rest / 86400); rest -= days * 86400;
+    const hours = Math.floor(rest / 3600); rest -= hours * 3600;
+    const mins = Math.floor(rest / 60);
+    const secs = Math.floor(rest - mins * 60);
+
+    $("bdYears").textContent = years;
+    $("bdDays").textContent = days;
+    $("bdHours").textContent = String(hours).padStart(2, "0");
+    $("bdMins").textContent = String(mins).padStart(2, "0");
+    $("bdSecs").textContent = String(secs).padStart(2, "0");
+
+    const pct = ((now - birthTime) / (endTime - birthTime)) * 100;
+    $("pctLabel").textContent = Math.min(100, pct).toFixed(4) + "%";
+  }
+
+  function renderStatics() {
+    const now = Date.now();
+    const remainDays = Math.max(0, (endTime - now) / 86400000);
+    const remainYears = remainDays / 365.2425;
+
+    $("sSakura").innerHTML = Math.floor(remainYears) + "<small>回</small>";
+    $("sMoon").innerHTML = Math.floor(remainDays / 29.53).toLocaleString() + "<small>回</small>";
+    $("sWeekend").innerHTML = Math.floor(remainDays / 7).toLocaleString() + "<small>回</small>";
+    $("sMeals").innerHTML = Math.floor(remainDays * 3).toLocaleString() + "<small>回</small>";
+    $("sBirthday").innerHTML = Math.floor(remainYears) + "<small>回</small>";
+    $("sSunrise").innerHTML = Math.floor(remainDays).toLocaleString() + "<small>回</small>";
+
+    /* 進捗線（描画は少し遅らせて遷移を見せる） */
+    const pct = Math.min(100, ((now - birthTime) / (endTime - birthTime)) * 100);
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        $("lifeFill").style.width = pct + "%";
+        $("lifeDot").style.left = pct + "%";
+      }, 350);
+    });
+  }
+
+  function drawWeeks() {
+    const canvas = $("weeksCanvas");
+    const dpr = window.devicePixelRatio || 1;
+    const cssWidth = canvas.parentElement.clientWidth || 800;
+
+    const totalYears = Math.ceil((endTime - birthTime) / YEAR_MS);
+    const cols = 52;
+    const gap = 2;
+    const cell = Math.max(3, Math.floor((cssWidth - (cols - 1) * gap) / cols));
+    const cssHeight = totalYears * (cell + gap) - gap;
+
+    canvas.style.height = cssHeight + "px";
+    canvas.width = cssWidth * dpr;
+    canvas.height = cssHeight * dpr;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, cssWidth, cssHeight);
+
+    const livedWeeks = Math.floor((Date.now() - birthTime) / (7 * 86400000));
+    const totalWeeks = totalYears * 52;
+    const gridWidth = cols * (cell + gap) - gap;
+    const offsetX = (cssWidth - gridWidth) / 2;
+
+    for (let w = 0; w < totalWeeks; w++) {
+      const row = Math.floor(w / cols);
+      const col = w % cols;
+      const x = offsetX + col * (cell + gap);
+      const y = row * (cell + gap);
+      if (w < livedWeeks) ctx.fillStyle = "#8b7d63";
+      else if (w === livedWeeks) ctx.fillStyle = "#c73e3a";
+      else ctx.fillStyle = "#2b2620";
+      ctx.beginPath();
+      ctx.roundRect(x, y, cell, cell, 1.5);
+      ctx.fill();
+    }
+    if (livedWeeks < totalWeeks) {
+      const row = Math.floor(livedWeeks / cols), col = livedWeeks % cols;
+      ctx.shadowColor = "rgba(199,62,58,0.8)";
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = "#c73e3a";
+      ctx.beginPath();
+      ctx.roundRect(offsetX + col * (cell + gap), row * (cell + gap), cell, cell, 1.5);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+  }
+
+  /* ── 設定画面 ── */
+  function openSetup() {
+    const s = loadSettings();
+    if (s) {
+      $("birthInput").value = s.birth;
+      document.querySelector('input[name="sex"][value="' + s.sex + '"]').checked = true;
+      $("targetInput").value = s.target || "";
+    }
+    $("setupOverlay").classList.add("open");
+  }
+
+  $("settingsBtn").addEventListener("click", openSetup);
+
+  $("startBtn").addEventListener("click", () => {
+    const birth = $("birthInput").value;
+    if (!birth) { alert("生年月日を入力してください。"); return; }
+    const sex = document.querySelector('input[name="sex"]:checked').value;
+    const targetRaw = parseFloat($("targetInput").value);
+    const target = isFinite(targetRaw) && targetRaw > 0 ? targetRaw : null;
+
+    const s = { birth, sex, target };
+    if (!applySettings(s)) return;
+    saveSettings(s);
+    $("setupOverlay").classList.remove("open");
+    $("mainView").style.visibility = "visible";
+  });
+
+  window.addEventListener("resize", () => { if (endTime) drawWeeks(); });
+
+  /* ── 起動 ── */
+  const saved = loadSettings();
+  if (saved && applySettings(saved)) {
+    $("mainView").style.visibility = "visible";
+  } else {
+    openSetup();
+  }
+})();
+</script>
+</body>
+</html>
